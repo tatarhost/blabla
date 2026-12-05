@@ -31,7 +31,9 @@ static void wrapText() {
   wrappedLines.clear();
   String line;
   int count = 0;
-  const int maxChars = max(10, (M5.Display.width() - 16) / 9);
+  M5.Display.setFont(&fonts::efontJA_16);
+  M5.Display.setTextSize(1.0f);
+  const int maxWidth = M5.Display.width() - 14;
 
   for (size_t i = 0; i < answerText.length();) {
     const int n = min(utf8UnitLength((uint8_t)answerText[i]), (int)(answerText.length() - i));
@@ -45,15 +47,15 @@ static void wrapText() {
       continue;
     }
 
-    line += unit;
-    count++;
-    if (count >= maxChars) {
+    if (line.length() && M5.Display.textWidth(line + unit) > maxWidth) {
       wrappedLines.push_back(line);
-      line = "";
-      count = 0;
+      line = unit;
+      count = 1;
+    } else {
+      line += unit;
+      count++;
     }
   }
-
   if (line.length() || wrappedLines.empty()) wrappedLines.push_back(line);
   if (wrappedLines.size() > 600) wrappedLines.resize(600);
 
