@@ -1,34 +1,49 @@
-# NetErrror OS 2.0 — M5StickS3
+# Spisal OS 3.0 — M5StickS3
 
-A clean rebuild for M5StickS3. The device is a Wi-Fi **client only**: it joins an existing phone hotspot/router and never creates its own AP.
+A clean firmware rebuild for the M5StickS3 (ESP32-S3).
 
-## Configure Wi-Fi
+## Network mode
 
-Edit `include/neterr_config.h` and set `NETERR_WIFI_SSID` and `NETERR_WIFI_PASSWORD` to the exact phone-hotspot/router credentials. Do not commit real credentials to a public repository.
+The stick is Wi-Fi station/client only. It joins the phone's existing hotspot or a router and never creates its own Wi-Fi access point.
 
-After flashing, the display shows the assigned IP. Open `http://<device-ip>/` on a phone connected to the same network. mDNS is also started as `http://neterror.local/` where supported.
+1. Edit include/neterr_config.h.
+2. Set NETERR_WIFI_SSID and NETERR_WIFI_PASSWORD to the phone hotspot credentials.
+3. Build and flash the firmware.
+4. The stick screen shows its assigned IP.
+5. Connect the phone to the same hotspot and open the device IP in the browser. mDNS may also work at spisal.local.
 
-## AI and phone features
+Do not commit real hotspot credentials to a public repository.
 
-The phone panel provides:
-- OpenAI-compatible chat-completions endpoint and model configuration.
-- API key kept in the current browser session (not sent to or stored by the ESP32).
-- Photo selection/camera capture and vision requests.
-- Browser speech recognition when the browser supports it.
-- Conversation text memory in the browser and image/caption memory for follow-up prompts.
-- Sending the final answer to the M5StickS3 display.
+## AI features
 
-The AI request is sent from the phone browser directly to the configured provider. The provider must allow browser CORS and support the selected model's image input. A valid provider key/authorization may be required.
+The phone panel connects to the official Groq HTTPS API:
+- Chat completions with a configurable text model.
+- Phone photo upload and vision analysis.
+- Voice recording with MediaRecorder and transcription through Groq Whisper.
+- AI answers are sent to the M5StickS3 display.
+- Browser-side memory stores recent questions, answers, and compressed images for later context.
+- The API key is kept in the current browser tab's sessionStorage, not compiled into firmware or committed to Git.
+- The API test checks the models endpoint and verifies the configured model IDs.
 
-**Microphone limitation:** browser speech recognition is browser-dependent and may require a secure context. The device-hosted panel uses local HTTP, so some Android browsers may block microphone access. Text and photo upload remain available; use a browser that explicitly permits speech recognition on local network pages or a trusted HTTPS companion frontend.
+## Microphone note
+
+Browser microphone capture requires a secure context and browser permission. A page served from a local http device address may not be treated as secure by some browsers. If microphone capture is blocked, use the phone keyboard's built-in voice dictation. Text and photo input remain available on the local panel.
+
+## Troubleshooting
+
+- 401: check the Groq API key.
+- 403: check model access.
+- 429: rate limit or quota reached.
+- Network/CORS error: check internet access and browser access to the Groq API.
+- Model not found: use a model ID returned by the API model list.
 
 ## Build
 
-GitHub Actions builds `.pio/build/m5stack-sticks3/firmware.bin`. Local build:
+GitHub Actions builds .pio/build/m5stack-sticks3/firmware.bin.
 
-```bash
-python -m pip install platformio
-pio run -e m5stack-sticks3
-```
+Local build:
 
-Flash only the M5StickS3 build. Use a data-capable USB cable and enter download mode before flashing.
+    python -m pip install platformio
+    pio run -e m5stack-sticks3
+
+The build target is m5stack-sticks3 with 8 MB flash and OPI PSRAM configuration.
