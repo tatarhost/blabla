@@ -1,208 +1,147 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
-#include <DNSServer.h>
+#include <ESPmDNS.h>
 #include <M5Unified.h>
-#include <vector>
 #include "webui.h"
+#include "neterr_config.h"
 
-static const char *AP_SSID = "SPISAL-OS";
-static const char *AP_PASSWORD = "s3study88"; // Change this before sharing the firmware.
-static const IPAddress AP_IP(192, 168, 4, 1);
-static const IPAddress AP_MASK(255, 255, 255, 0);
+// Network/API configuration is intentionally kept outside this source file.
+static constexpr uint32_t UI_TICK_MS = 4;
+static constexpr size_t MAX_DISPLAY_TEXT = 6000;
 
 WebServer server(80);
-DNSServer dnsServer;
+String displayText = "NetErrror OS 2.0\nПодключи стик к Wi-Fi через neterr_config.h";
+bool redraw = true;
+bool wifiStarted = false;
+uint32_t lastUiTick = 0;
+uint16_t page = 0;
 
-String answerText = "Подключись к Wi-Fi SPISAL-OS и открой http://192.168.4.1";
-bool needsRedraw = true;
-size_t currentPage = 0;
-std::vector<String> wrappedLines;
-
-static int utf8UnitLength(uint8_t c) {
-  if ((c & 0x80) == 0) return 1;
-  if ((c & 0xE0) == 0xC0) return 2;
-  if ((c & 0xF0) == 0xE0) return 3;
-  if ((c & 0xF8) == 0xF0) return 4;
-  return 1;
-}
-
-static void wrapText() {
-  wrappedLines.clear();
-  String line;
-  int count = 0;
-  M5.Display.setFont(&fonts::efontJA_16);
-  M5.Display.setTextSize(1.0f);
-  const int maxWidth = M5.Display.width() - 14;
-
-  for (size_t i = 0; i < answerText.length();) {
-    const int n = min(utf8UnitLength((uint8_t)answerText[i]), (int)(answerText.length() - i));
-    String unit = answerText.substring(i, i + n);
-    i += n;
-
-    if (unit == "\n") {
-      wrappedLines.push_back(line);
-      line = "";
-      count = 0;
-      continue;
-    }
-
-    if (line.length() && M5.Display.textWidth(line + unit) > maxWidth) {
-      wrappedLines.push_back(line);
-      line = unit;
-      count = 1;
-    } else {
-      line += unit;
-      count++;
-    }
-  }
-  if (line.length() || wrappedLines.empty()) wrappedLines.push_back(line);
-  if (wrappedLines.size() > 600) wrappedLines.resize(600);
-
-  const int linesPerPage = max(1, (M5.Display.height() - 48) / 17);
-  const size_t pageCount = max((size_t)1, (wrappedLines.size() + linesPerPage - 1) / linesPerPage);
-  if (currentPage >= pageCount) currentPage = pageCount - 1;
-}
-
-static size_t pageCount() {
-  const int linesPerPage = max(1, (M5.Display.height() - 48) / 17);
-  return max((size_t)1, (wrappedLines.size() + linesPerPage - 1) / linesPerPage);
-}
-
-static void renderDisplay() {
-  wrapText();
-  M5.Display.fillScreen(TFT_BLACK);
-  M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
-  M5.Display.setFont(&fonts::efontJA_16);
-  M5.Display.setTextSize(1.0f);
-  M5.Display.setTextWrap(false);
-  M5.Display.setCursor(7, 5);
-  M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
-  M5.Display.print("SPISAL OS");
-  M5.Display.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  M5.Display.setCursor(7, 23);
-  M5.Display.printf("PAGE %u/%u", (unsigned)(currentPage + 1), (unsigned)pageCount());
-
-  M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
-  M5.Display.setCursor(7, 43);
-  const int linesPerPage = max(1, (M5.Display.height() - 48) / 17);
-  const size_t first = currentPage * linesPerPage;
-  const size_t last = min(wrappedLines.size(), first + linesPerPage);
-  for (size_t i = first; i < last; ++i) {
-    M5.Display.setCursor(7, 43 + (int)(i - first) * 17);
-    M5.Display.print(wrappedLines[i]);
-  }
-
-  M5.Display.setTextColor(TFT_DARKGREY, TFT_BLACK);
-  M5.Display.setCursor(7, M5.Display.height() - 15);
-  M5.Display.print("A: PREV       B: NEXT");
-  needsRedraw = false;
-}
-
-static void addCorsHeaders() {
+static void cors() {
   server.sendHeader("Access-Control-Allow-Origin", "*");
   server.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
   server.sendHeader("Cache-Control", "no-store");
 }
+static void options() { cors(); server.send(204); }
 
-static void handleRoot() {
-  addCorsHeaders();
-  server.send_P(200, "text/html; charset=utf-8", SPISAL_WEB_PAGE);
-}
-
-static void handleStatus() {
-  addCorsHeaders();
-  String json = "{\"device\":\"M5StickS3\",\"name\":\"Spisal OS\",\"ip\":\"192.168.4.1\",\"connected\":";
-  json += WiFi.softAPgetStationNum() > 0 ? "true" : "false";
-  json += ",\"clients\":" + String(WiFi.softAPgetStationNum()) + "}";
-  server.send(200, "application/json; charset=utf-8", json);
-}
-
-static void handleText() {
-  addCorsHeaders();
-  String incoming = server.arg("plain");
-  incoming.trim();
-  if (!incoming.length()) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"empty text\"}");
-    return;
-  }
-  if (incoming.length() > 3500) {
-    server.send(413, "application/json", "{\"ok\":false,\"error\":\"text too long\"}");
-    return;
-  }
-  answerText = incoming;
-  currentPage = 0;
-  needsRedraw = true;
-  server.send(200, "application/json; charset=utf-8", "{\"ok\":true}");
-}
-
-static void handleClear() {
-  addCorsHeaders();
-  answerText = "Ожидаю новый учебный вопрос...";
-  currentPage = 0;
-  needsRedraw = true;
-  server.send(200, "application/json", "{\"ok\":true}");
-}
-
-static void handleOptions() {
-  addCorsHeaders();
-  server.send(204);
-}
-
-static void handleNotFound() {
-  addCorsHeaders();
-  server.sendHeader("Location", "http://192.168.4.1/", true);
-  server.send(302, "text/plain", "");
-}
-
-void setup() {
-  auto cfg = M5.config();
-  M5.begin(cfg);
-  M5.Display.setRotation(1);
-  M5.Display.setBrightness(160);
+static void drawScreen() {
   M5.Display.fillScreen(TFT_BLACK);
   M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
   M5.Display.setFont(&fonts::efontJA_16);
-  M5.Display.setTextSize(1.0f);
-  M5.Display.setCursor(10, 28);
-  M5.Display.println("SPISAL OS");
-  M5.Display.setCursor(10, 52);
-  M5.Display.println("Starting Wi-Fi...");
+  M5.Display.setTextSize(1);
+  M5.Display.setTextWrap(true);
+  M5.Display.setCursor(5, 5);
+  M5.Display.setTextColor(TFT_CYAN, TFT_BLACK);
+  M5.Display.println("NETERROR OS");
+  M5.Display.setTextColor(TFT_DARKGREY, TFT_BLACK);
+  M5.Display.setCursor(5, 23);
+  if (WiFi.status() == WL_CONNECTED) {
+    M5.Display.printf("WIFI %s  %ddBm", WiFi.localIP().toString().c_str(), WiFi.RSSI());
+  } else {
+    M5.Display.println("WIFI CONNECTING...");
+  }
+  M5.Display.drawFastHLine(5, 40, M5.Display.width()-10, TFT_DARKGREY);
+  M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
+  M5.Display.setCursor(5, 47);
+  const int lines = max(1, (M5.Display.height()-68)/17);
+  int start = (int)page * lines;
+  int shown = 0;
+  String line;
+  for (size_t i=0; i<displayText.length() && shown<lines; ++i) {
+    char c=displayText[i];
+    if (c=='\n' || line.length()>=25) {
+      if (start-- <= 0) { M5.Display.println(line); shown++; }
+      line="";
+      if (c=='\n') continue;
+    }
+    line += c;
+  }
+  if (line.length() && shown<lines && start<=0) M5.Display.println(line);
+  M5.Display.setTextColor(TFT_DARKGREY, TFT_BLACK);
+  M5.Display.setCursor(5, M5.Display.height()-16);
+  M5.Display.print("A: UP       B: DOWN");
+  redraw=false;
+}
 
-  WiFi.mode(WIFI_AP);
-  WiFi.softAPConfig(AP_IP, AP_IP, AP_MASK);
-  bool apOk = WiFi.softAP(AP_SSID, AP_PASSWORD, 6, false, 4);
+static void root() {
+  cors();
+  server.send_P(200, "text/html; charset=utf-8", NETERROR_WEB_PAGE);
+}
+static void status() {
+  cors();
+  String ip = WiFi.status()==WL_CONNECTED ? WiFi.localIP().toString() : "";
+  String json = "{\"device\":\"M5StickS3\",\"os\":\"NetErrror OS 2.0\",\"wifi\":";
+  json += WiFi.status()==WL_CONNECTED ? "true" : "false";
+  json += ",\"ip\":\"" + ip + "\",\"rssi\":" + String(WiFi.status()==WL_CONNECTED ? WiFi.RSSI() : 0) + "}";
+  server.send(200, "application/json; charset=utf-8", json);
+}
+static void textIn() {
+  cors();
+  String body=server.arg("plain");
+  body.trim();
+  if (!body.length()) { server.send(400,"application/json","{\"ok\":false,\"error\":\"empty\"}"); return; }
+  if (body.length()>MAX_DISPLAY_TEXT) { server.send(413,"application/json","{\"ok\":false,\"error\":\"too_long\"}"); return; }
+  displayText=body;
+  page=0;
+  redraw=true;
+  server.send(200,"application/json","{\"ok\":true}");
+}
+static void clearText() {
+  cors();
+  displayText="NetErrror OS 2.0\nГотов к новому запросу.";
+  page=0; redraw=true;
+  server.send(200,"application/json","{\"ok\":true}");
+}
+static void notFound() {
+  cors();
+  server.send(404,"application/json","{\"ok\":false,\"error\":\"not_found\"}");
+}
 
-  dnsServer.start(53, "*", AP_IP);
-  server.on("/", HTTP_GET, handleRoot);
-  server.on("/api/status", HTTP_GET, handleStatus);
-  server.on("/api/text", HTTP_POST, handleText);
-  server.on("/api/clear", HTTP_POST, handleClear);
-  server.on("/api/text", HTTP_OPTIONS, handleOptions);
-  server.on("/api/status", HTTP_OPTIONS, handleOptions);
-  server.onNotFound(handleNotFound);
+void setup() {
+  auto cfg=M5.config();
+  M5.begin(cfg);
+  M5.Display.setRotation(1);
+  M5.Display.setBrightness(170);
+  M5.Display.fillScreen(TFT_BLACK);
+  M5.Display.setTextColor(TFT_WHITE,TFT_BLACK);
+  M5.Display.setFont(&fonts::efontJA_16);
+  M5.Display.setCursor(5,10);
+  M5.Display.println("NETERROR OS 2.0");
+  M5.Display.println("Wi-Fi client mode");
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+  WiFi.begin(NETERR_WIFI_SSID, NETERR_WIFI_PASSWORD);
+
+  server.on("/",HTTP_GET,root);
+  server.on("/api/status",HTTP_GET,status);
+  server.on("/api/text",HTTP_POST,textIn);
+  server.on("/api/clear",HTTP_POST,clearText);
+  server.on("/api/text",HTTP_OPTIONS,options);
+  server.on("/api/status",HTTP_OPTIONS,options);
   server.begin();
-
-  answerText = apOk
-    ? "Wi-Fi готов.\nСеть: SPISAL-OS\nПароль: s3study88\nСайт: 192.168.4.1"
-    : "Не удалось запустить Wi-Fi точку.";
-  needsRedraw = true;
 }
 
 void loop() {
-  dnsServer.processNextRequest();
   server.handleClient();
   M5.update();
-
-  if (M5.BtnA.wasPressed() && currentPage > 0) {
-    currentPage--;
-    needsRedraw = true;
+  if (M5.BtnA.wasPressed() && page>0) { --page; redraw=true; }
+  if (M5.BtnB.wasPressed()) { ++page; redraw=true; }
+  const uint32_t now=millis();
+  if (now-lastUiTick>=UI_TICK_MS) {
+    lastUiTick=now;
+    if (WiFi.status()==WL_CONNECTED && !wifiStarted) {
+      wifiStarted=true;
+      MDNS.begin("neterror");
+      displayText="NETERROR OS 2.0\nWi-Fi connected\nIP: "+WiFi.localIP().toString()+"\nOpen http://"+WiFi.localIP().toString();
+      page=0; redraw=true;
+    } else if (WiFi.status()!=WL_CONNECTED && wifiStarted) {
+      wifiStarted=false;
+      displayText="Wi-Fi disconnected.\nCheck neterr_config.h";
+      redraw=true;
+    }
   }
-  if (M5.BtnB.wasPressed() && currentPage + 1 < pageCount()) {
-    currentPage++;
-    needsRedraw = true;
-  }
-  if (needsRedraw) renderDisplay();
-  delay(2);
+  if (redraw) drawScreen();
+  delay(1);
 }
