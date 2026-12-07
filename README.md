@@ -1,49 +1,34 @@
-# Spisal OS — M5StickS3
+# NetErrror OS 2.0 — M5StickS3
 
-Проект прошивки для **M5StickS3**. Устройство создаёт собственную Wi-Fi-точку и раздаёт веб-панель с адреса `http://192.168.4.1`. Короткий текст ответа, отправленный из панели, отображается на встроенном экране; кнопки A/B листают страницы.
+A clean rebuild for M5StickS3. The device is a Wi-Fi **client only**: it joins an existing phone hotspot/router and never creates its own AP.
 
-## Состав
+## Configure Wi-Fi
 
-- `src/main.cpp` — Wi-Fi AP, DNS captive redirect, HTTP endpoints и экран.
-- `include/webui.h` — встроенная в прошивку HTML-панель.
-- `platformio.ini` — конфигурация PlatformIO для StickS3.
-- GitHub Actions собирает `.bin` при push в `main`.
+Edit `include/neterr_config.h` and set `NETERR_WIFI_SSID` and `NETERR_WIFI_PASSWORD` to the exact phone-hotspot/router credentials. Do not commit real credentials to a public repository.
 
-## Подключение
+After flashing, the display shows the assigned IP. Open `http://<device-ip>/` on a phone connected to the same network. mDNS is also started as `http://neterror.local/` where supported.
 
-- Wi-Fi: `SPISAL-OS`
-- Пароль по умолчанию: `s3study88` (измени `AP_PASSWORD` в `src/main.cpp` перед личным использованием).
-- Панель: `http://192.168.4.1`
+## AI and phone features
 
-Телефон подключается к точке доступа StickS3. Для одновременного доступа к интернету браузеру телефона может понадобиться мобильная передача данных; сама точка доступа не раздаёт интернет.
+The phone panel provides:
+- OpenAI-compatible chat-completions endpoint and model configuration.
+- API key kept in the current browser session (not sent to or stored by the ESP32).
+- Photo selection/camera capture and vision requests.
+- Browser speech recognition when the browser supports it.
+- Conversation text memory in the browser and image/caption memory for follow-up prompts.
+- Sending the final answer to the M5StickS3 display.
 
-## Онлайн AI и фото
+The AI request is sent from the phone browser directly to the configured provider. The provider must allow browser CORS and support the selected model's image input. A valid provider key/authorization may be required.
 
-HTML-панель поддерживает OpenAI-compatible `/chat/completions` endpoint с текстом и изображением. Укажи endpoint и модель своего провайдера; токен, если он необходим, вводится только в браузере телефона и не передаётся на StickS3. Провайдер должен разрешать CORS и поддерживать изображения.
+**Microphone limitation:** browser speech recognition is browser-dependent and may require a secure context. The device-hosted panel uses local HTTP, so some Android browsers may block microphone access. Text and photo upload remain available; use a browser that explicitly permits speech recognition on local network pages or a trusted HTTPS companion frontend.
 
-**Нет встроенного универсального онлайн-ИИ без API-ключа/авторизации.** Каталог Pollinations допускает запросы списка моделей без ключа, но для генерации по актуальной документации используется авторизация. Не выдаём такой сервис за работающий keyless-vision endpoint. См. [Pollinations auth docs](https://gen.pollinations.ai/docs).
+## Build
 
-Распознавание голоса использует Web Speech API, если он доступен в браузере. В первой сборке звук и фотографии не обрабатываются самим M5Stick; браузер отправляет содержимое выбранному AI endpoint, а устройству передаётся только текст ответа.
-
-## Сборка
-
-GitHub Actions собирает `firmware.bin` через PlatformIO. Локально:
+GitHub Actions builds `.pio/build/m5stack-sticks3/firmware.bin`. Local build:
 
 ```bash
 python -m pip install platformio
 pio run -e m5stack-sticks3
 ```
 
-BIN: `.pio/build/m5stack-sticks3/firmware.bin`
-
-Для StickS3 использованы настройки с официальной страницы M5Stack: ESP32-S3-PICO-1-N8R8, 8 MB Flash, 8 MB PSRAM, `esp32-s3-devkitc-1`, `default_8MB.csv` и QIO_OPI memory.
-
-## Прошивка
-
-Используй USB-кабель с линиями передачи данных. На StickS3 удерживай боковую кнопку питания около 2 секунд, пока не начнёт мигать зелёный индикатор, затем отпусти — устройство перейдёт в download mode. После этого загрузи BIN через ESP flashing tool. Не прошивай файл, собранный для другой модели.
-
-## Ограничения
-
-- Это первая сборка интерфейса и передачи текста; она не пытается обходить авторизацию AI-провайдеров.
-- Если AI endpoint не настроен, панель не генерирует ответы самостоятельно.
-- AP не имеет выхода в интернет, поэтому внешний AI вызывается телефоном, а не ESP32.
+Flash only the M5StickS3 build. Use a data-capable USB cable and enter download mode before flashing.
