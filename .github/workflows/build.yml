@@ -1,4 +1,4 @@
-name: Build NetErrror OS
+name: Build Spisal OS 3.0
 
 on:
   push:
@@ -28,7 +28,7 @@ jobs:
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
-          name: NetErrror-OS-2.0-M5StickS3
+          name: Spisal-OS-3.0-M5StickS3
           path: .pio/build/m5stack-sticks3/firmware.bin
           if-no-files-found: error
           retention-days: 14
