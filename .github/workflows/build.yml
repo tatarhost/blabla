@@ -1,4 +1,4 @@
-name: Build Spisal OS 3.0
+name: Build and publish Spisal OS AI 3.1
 
 on:
   push:
@@ -8,10 +8,11 @@ on:
       - "src/**"
       - "include/**"
       - ".github/workflows/build.yml"
+      - "README.md"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -21,14 +22,42 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install PlatformIO
-        run: python -m pip install --upgrade platformio
+      - name: Install PlatformIO and esptool
+        run: python -m pip install platformio esptool==4.8.1
       - name: Build M5StickS3
         run: pio run -e m5stack-sticks3
-      - name: Upload firmware
+      - name: Create full flash image
+        run: |
+          python -m esptool --chip esp32s3 merge_bin \
+            -o .pio/build/m5stack-sticks3/spisal-os-ai-3.1.bin \
+            --flash_mode dio --flash_size 8MB \
+            0x0 .pio/build/m5stack-sticks3/bootloader.bin \
+            0x8000 .pio/build/m5stack-sticks3/partitions.bin \
+            0xE000 .pio/build/m5stack-sticks3/boot_app0.bin \
+            0x10000 .pio/build/m5stack-sticks3/firmware.bin
+      - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Spisal-OS-3.0-M5StickS3
-          path: .pio/build/m5stack-sticks3/firmware.bin
+          name: Spisal-OS-AI-3.1-M5StickS3
+          path: |
+            .pio/build/m5stack-sticks3/bootloader.bin
+            .pio/build/m5stack-sticks3/partitions.bin
+            .pio/build/m5stack-sticks3/boot_app0.bin
+            .pio/build/m5stack-sticks3/firmware.bin
+            .pio/build/m5stack-sticks3/spisal-os-ai-3.1.bin
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+      - name: Publish latest GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: spisal-os-ai-3.1
+          name: Spisal OS AI 3.1 — M5StickS3
+          target_commitish: main
+          make_latest: true
+          overwrite_files: true
+          files: |
+            .pio/build/m5stack-sticks3/bootloader.bin
+            .pio/build/m5stack-sticks3/partitions.bin
+            .pio/build/m5stack-sticks3/boot_app0.bin
+            .pio/build/m5stack-sticks3/firmware.bin
+            .pio/build/m5stack-sticks3/spisal-os-ai-3.1.bin
