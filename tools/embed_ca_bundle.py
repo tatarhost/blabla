@@ -16,7 +16,7 @@ header = (
     "#pragma once\n"
     "#include <pgmspace.h>\n"
     "static const char SPISAL_ROOT_CA_BUNDLE[] PROGMEM = R\""
-    + delimiter + "(\"\n" + source.rstrip() + "\n)\"" + delimiter + "\";\n"
+    + delimiter + "(\n" + source.rstrip() + "\n)" + delimiter + "\";\n"
 )
 Path(sys.argv[2]).write_text(header, encoding="ascii")
 print(f"Embedded {source.count('-----BEGIN CERTIFICATE-----')} CA certificates.")
