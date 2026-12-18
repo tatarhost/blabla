@@ -8,7 +8,6 @@
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <esp_heap_caps.h>
-#include <esp_crt_bundle.h>
 #include "webui.h"
 #include "neterr_config.h"
 
@@ -84,13 +83,13 @@ static bool groqRequest(const String &url, const String &contentType,
                         String &response, int &statusCode) {
   if (WiFi.status() != WL_CONNECTED) return false;
   WiFiClientSecure tls;
-  tls.setCACertBundle(x509_crt_bundle);
+  tls.useBuiltinCACertBundle();
   HTTPClient https;
   https.setTimeout(30000);
   if (!https.begin(tls, url)) return false;
   https.addHeader("Authorization", "Bearer " + groqApiKey);
   https.addHeader("Content-Type", contentType);
-  statusCode = https.POST(payload, payloadSize);
+  statusCode = https.POST(const_cast<uint8_t *>(payload), payloadSize);
   if (statusCode > 0) response = https.getString();
   https.end();
   return statusCode >= 200 && statusCode < 300;
@@ -380,7 +379,7 @@ void setup() {
 void loop() {
   server.handleClient();
   M5.update();
-  if (M5.BtnA.wasPressed() && page > 0) { --page; redraw = true; }
+  if (M5.BtnA.wasPressed()) { ++page; redraw = true; }
   if (M5.BtnB.wasPressed() && !voiceBusy) {
     String transcript, answer;
     runVoiceAssistant(transcript, answer);
