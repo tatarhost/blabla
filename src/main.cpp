@@ -9,6 +9,7 @@
 #include <WiFiClientSecure.h>
 #include <esp_heap_caps.h>
 #include "webui.h"
+#include "spisal_ca_bundle.h"
 #include "neterr_config.h"
 
 static constexpr size_t MAX_DISPLAY_TEXT = 6000;
@@ -83,7 +84,7 @@ static bool groqRequest(const String &url, const String &contentType,
                         String &response, int &statusCode) {
   if (WiFi.status() != WL_CONNECTED) return false;
   WiFiClientSecure tls;
-  tls.useBuiltinCACertBundle();
+  tls.setCACert(SPISAL_ROOT_CA_BUNDLE);
   HTTPClient https;
   https.setTimeout(30000);
   if (!https.begin(tls, url)) return false;
